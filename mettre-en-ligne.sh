@@ -173,7 +173,7 @@ if [ -n "$CODE_A_ENVOYER" ]; then
   sur_serveur_script "$DEPOT" "$MESSAGE" <<'DISTANT'
 set -e
 cd "$1"
-git add -A -- . ':!package-lock.json'
+git add -A -- . ':!package-lock.json' ':!dist'
 git commit -q -m "$2"
 git push -q origin main
 git log -1 --format='  ✓ Enregistré sur GitHub : %h %s'
