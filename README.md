@@ -164,124 +164,16 @@ Gamme complète de forfaits mariage présentée via carousel 3D :
 
 ## 🚀 Déploiement
 
-### Sur Raspberry Pi 4
+Le site tourne sur un Raspberry Pi 4 (`master01`) : Node.js derrière nginx, en HTTPS (Let's Encrypt).
+La mise en ligne se fait depuis le Mac, en une commande :
 
-#### 1. Prérequis système
 ```bash
-# Mise à jour
-sudo apt update && sudo apt upgrade -y
-
-# Installer Node.js 18+
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
-sudo apt install -y nodejs
-
-# Installer nginx
-sudo apt install -y nginx
-
-# Installer Certbot pour SSL
-sudo apt install -y certbot python3-certbot-nginx
+./mettre-en-ligne.sh            # mise en ligne
+./mettre-en-ligne.sh --essai    # voir ce qui partirait, sans rien envoyer
+./mettre-en-ligne.sh --retour   # revenir à la version précédente
 ```
 
-#### 2. Déployer l'application
-```bash
-# Cloner le projet
-cd /var/www/
-sudo git clone <repo-url> cedricraulfilms
-cd cedricraulfilms
-
-# Installer les dépendances
-npm install
-
-# Configurer les variables d'environnement
-sudo cp .env.example .env
-sudo nano .env  # Éditer avec vos valeurs
-
-# Build en mode production
-npm run build
-
-# Créer le dossier de logs
-sudo mkdir -p /var/log/cedric-raul
-sudo chown smleye:smleye /var/log/cedric-raul
-
-# Copier et éditer le service systemd
-sudo cp cedric-raul.service /etc/systemd/system/
-sudo nano /etc/systemd/system/cedric-raul.service  # Éditer le SMTP_PASS
-
-# Recharger systemd et activer le service
-sudo systemctl daemon-reload
-sudo systemctl enable cedric-raul
-sudo systemctl start cedric-raul
-
-# Vérifier le statut
-sudo systemctl status cedric-raul
-```
-
-#### 3. Configurer Nginx
-```bash
-# Copier la configuration nginx
-sudo cp nginx.conf /etc/nginx/sites-available/cedricraulfilms
-sudo ln -s /etc/nginx/sites-available/cedricraulfilms /etc/nginx/sites-enabled/
-
-# Tester la configuration
-sudo nginx -t
-
-# Redémarrer nginx
-sudo systemctl restart nginx
-```
-
-#### 4. Configurer SSL avec Certbot
-```bash
-# Obtenir les certificats Let's Encrypt
-sudo certbot --nginx -d cedricraulfilms.fr -d www.cedricraulfilms.fr
-
-# Le renouvellement est automatique via cron
-```
-
-#### Service systemd
-
-Contenu de `/etc/systemd/system/cedric-raul.service`:
-
-```ini
-[Unit]
-Description=Cedric Raul Films Website
-After=network.target
-
-[Service]
-Type=simple
-User=smleye
-WorkingDirectory=/var/www/cedricraulfilms
-ExecStart=/usr/bin/node ./dist/server/entry.mjs
-Restart=always
-RestartSec=10
-
-# Variables d'environnement
-Environment=NODE_ENV=production
-Environment=HOST=0.0.0.0
-Environment=PORT=4321
-
-# SMTP Configuration
-Environment=SMTP_HOST=smtp.protonmail.ch
-Environment=SMTP_PORT=587
-Environment=SMTP_SECURE=false
-Environment=SMTP_USER=contact@cedricraulfilms.fr
-Environment=SMTP_PASS=votre_mot_de_passe
-
-Environment=CONTACT_EMAIL=contact@cedricraulfilms.fr
-Environment=SITE_URL=https://cedricraulfilms.fr
-
-# Logs
-StandardOutput=append:/var/log/cedric-raul/app.log
-StandardError=append:/var/log/cedric-raul/error.log
-
-[Install]
-WantedBy=multi-user.target
-```
-
-**Note**: Créer le dossier de logs avant:
-```bash
-sudo mkdir -p /var/log/cedric-raul
-sudo chown smleye:smleye /var/log/cedric-raul
-```
+Organisation du serveur, dépannage et réinstallation : voir [DEPLOY.md](DEPLOY.md).
 
 ### Variables d'environnement
 ```bash
@@ -494,17 +386,8 @@ sudo tail -f /var/log/nginx/cedricraul_error.log
 
 ### Mises à jour
 ```bash
-# Mise à jour du code
-cd /var/www/cedricraulfilms
-git pull
-npm install
-npm run build
-
-# Redémarrer l'application
-sudo systemctl restart cedric-raul
-
-# Vérifier le statut
-sudo systemctl status cedric-raul
+# Depuis le Mac, dans le dossier website/
+./mettre-en-ligne.sh
 ```
 
 ### Redémarrage complet

@@ -1,6 +1,9 @@
 #!/bin/bash
 
-# Script de déploiement pour Cédric Raúl Films
+# Installation initiale du serveur pour Cédric Raúl Films (service systemd,
+# secrets SMTP, nginx). À lancer UNE SEULE FOIS, sur un serveur neuf, depuis le
+# dépôt cloné : voir DEPLOY.md, « Réinstaller le serveur de zéro ».
+# Pour les mises en ligne courantes, utiliser ./mettre-en-ligne.sh depuis le Mac.
 # Usage: sudo ./deploy.sh
 
 set -e
@@ -9,7 +12,7 @@ echo "🚀 Déploiement de Cédric Raúl Films..."
 
 # Variables
 APP_NAME="cedric-raul"
-APP_DIR="/var/www/cedricraulfilms"
+APP_DIR="/home/smleye/website_cedric_raul_films"
 SERVICE_FILE="/etc/systemd/system/cedric-raul.service"
 NGINX_SITE="/etc/nginx/sites-available/cedricraulfilms"
 NGINX_ENABLED="/etc/nginx/sites-enabled/cedricraulfilms"

@@ -1,340 +1,119 @@
-# Guide de Déploiement - Cédric Raúl Films
+# Mise en ligne — Cédric Raúl Films
 
-Ce guide décrit comment déployer et maintenir le site sur Raspberry Pi 4.
+Le site tourne sur le Raspberry Pi (`master01`). Tout se fait **depuis le Mac**, dans le dossier `website/`, avec une seule commande.
 
-## 🚀 Premier Déploiement
-
-### Prérequis système
+## Mettre le site en ligne
 
 ```bash
-# Mise à jour du système
-sudo apt update && sudo apt upgrade -y
-
-# Installation de Node.js 18+
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
-sudo apt install -y nodejs
-
-# Installation de nginx
-sudo apt install -y nginx
-
-# Installation de Certbot pour SSL
-sudo apt install -y certbot python3-certbot-nginx
-
-# Installation de git (si nécessaire)
-sudo apt install -y git
-
-# Vérification des versions
-node --version  # devrait afficher v18.x ou supérieur
-npm --version
-nginx -v
+./mettre-en-ligne.sh
 ```
 
-### Configuration initiale
+Le script :
+
+1. vérifie que le serveur est joignable et que GitHub n'a rien de plus récent ;
+2. affiche la liste des **médias** et du **code** qui vont partir, puis demande confirmation ;
+3. envoie les vidéos et images de `public/media/` sur le serveur ;
+4. enregistre le code dans git (il demande une phrase pour décrire les changements) et le pousse sur GitHub ;
+5. construit la nouvelle version **à part** et la teste, pendant que le site actuel continue de tourner ;
+6. active la nouvelle version (coupure de quelques secondes) et vérifie que https://cedricraulfilms.fr répond.
+
+Si la construction ou le test échoue, le site en ligne ne change pas. Si la nouvelle version ne démarre pas, le script revient tout seul à l'ancienne.
+
+Pour voir ce qui partirait, **sans rien envoyer** :
 
 ```bash
-# 1. Cloner le repository
-cd /var/www/
-sudo git clone https://github.com/votre-username/cedric-raul-films.git cedricraulfilms
-cd cedricraulfilms
-
-# 2. Donner les permissions à votre utilisateur
-sudo chown -R smleye:smleye /var/www/cedricraulfilms
-
-# 3. Copier et configurer les variables d'environnement
-cp .env.example .env
-nano .env  # Éditer avec vos vraies valeurs SMTP
-
-# 4. Lancer le script de déploiement automatique
-sudo ./deploy.sh
+./mettre-en-ligne.sh --essai
 ```
 
-Le script `deploy.sh` va automatiquement:
-- Créer le dossier de logs
-- Configurer le service systemd
-- Installer les dépendances npm
-- Build l'application
-- Configurer nginx
-- Démarrer les services
+## Revenir en arrière
 
-### Configuration SSL avec Let's Encrypt
+Chaque mise en ligne garde la version précédente sur le serveur. Pour y revenir :
 
 ```bash
-# Une fois l'application déployée et nginx configuré
+./mettre-en-ligne.sh --retour
+```
+
+## Ajouter un film
+
+1. Déposer la vidéo (`.mp4`, H.264) et son affiche (`.jpg`, 1920×1080) dans `public/media/video/`.
+2. Ajouter une entrée dans `src/data/films.ts` (l'ordre de la liste est l'ordre d'affichage, volontairement mélangé).
+3. Vérifier en local : `npm run dev`, puis http://localhost:4321.
+4. `./mettre-en-ligne.sh`
+
+## Comment c'est organisé sur le serveur
+
+| Quoi | Où (sur `master01`) |
+|---|---|
+| Dépôt git du site (branche `main`, poussée sur GitHub) | `/home/smleye/website_cedric_raul_films` |
+| Versions construites, une par mise en ligne | `/home/smleye/cedricraulfilms-release-<commit>-<date>/` |
+| Version active | le lien `dist` du dépôt pointe vers `…/cedricraulfilms-release-…/dist` |
+| Vidéos et images servies (hors git, partagées par toutes les versions) | `/home/smleye/cedricraulfilms-media` |
+| Service du site (Node, port 4321) | `cedric-raul` (`/etc/systemd/system/cedric-raul.service`) |
+| Secrets SMTP du formulaire de contact | `/etc/cedric-raul/app.env` |
+| Nginx (HTTPS, proxy vers le port 4321) | `/etc/nginx/sites-enabled/cedricraulfilms` |
+| Journaux du site | `/var/log/cedric-raul/app.log` et `error.log` |
+
+Ce qui va dans git : le code et les **affiches** (`.jpg`). Ce qui n'y va pas : les **vidéos** (`.mp4`, trop lourdes), envoyées à part dans le dossier des médias.
+
+Le dossier local du Mac n'est pas un dépôt git : c'est le script qui compare ses fichiers avec ceux du serveur et n'envoie que ce qui a changé. Un fichier **supprimé** sur le Mac n'est pas supprimé sur le serveur : le faire à la main (`git rm` dans le dépôt du serveur), puis lancer la mise en ligne.
+
+## En cas de problème
+
+```bash
+# Se connecter au serveur
+ssh smleye@master01
+
+# État du site et derniers messages
+sudo systemctl status cedric-raul
+tail -n 50 /var/log/cedric-raul/error.log
+
+# Redémarrer le site
+sudo systemctl restart cedric-raul
+
+# Vérifier les pages principales
+cd /home/smleye/website_cedric_raul_films && ./healthcheck.sh
+```
+
+Messages courants du script :
+
+- **« Impossible de joindre le serveur »** : le Raspberry Pi est éteint ou hors réseau.
+- **« GitHub contient des modifications absentes du serveur »** : quelqu'un a poussé sur GitHub sans passer par le serveur. Les récupérer : `ssh smleye@master01 'cd /home/smleye/website_cedric_raul_films && git pull --ff-only'`, et reporter ces changements dans le dossier du Mac avant de relancer.
+- **« Le dépôt du serveur contient des modifications non enregistrées »** : un fichier a été modifié directement sur le serveur. Regarder avec `git status` dans le dépôt du serveur, puis l'enregistrer ou l'annuler.
+- **« La construction a échoué »** : le chemin du fichier `construction.log` est indiqué. Le site en ligne n'a pas changé.
+
+## Changer les dépendances
+
+Si `package.json` change (ajout ou mise à jour d'un paquet npm), le script s'arrête : c'est à faire à la main, car les dépendances sont partagées avec la version en ligne.
+
+```bash
+# Envoyer package.json et package-lock.json sur le serveur
+rsync package.json package-lock.json smleye@master01:/home/smleye/website_cedric_raul_films/
+ssh smleye@master01 'cd /home/smleye/website_cedric_raul_films && npm install && git add package.json package-lock.json && git commit -m "Met à jour les dépendances" && git push'
+# Puis mettre en ligne normalement
+./mettre-en-ligne.sh
+```
+
+## Faire le ménage
+
+Les anciennes versions restent sur le serveur (environ 7 Mo chacune, sans les vidéos). Pour supprimer celles de plus de 60 jours, sauf la version active :
+
+```bash
+ssh smleye@master01 'ACTIVE=$(readlink /home/smleye/website_cedric_raul_films/dist | sed "s#/dist##"); find /home/smleye -maxdepth 1 -name "cedricraulfilms-release-*" -mtime +60 ! -path "$ACTIVE" ! -name "*ebf6dbe*" -print'
+```
+
+La commande ci-dessus **liste** seulement. Remplacer `-print` par `-exec rm -rf {} +` pour supprimer. Ne jamais supprimer `cedricraulfilms-release-ebf6dbe.3Jchvw` : il contient le dossier des médias.
+
+## Réinstaller le serveur de zéro
+
+Uniquement si le Raspberry Pi est remplacé. Prérequis : Node.js 20, nginx, certbot, git, une clé SSH autorisée sur GitHub.
+
+```bash
+git clone git@github.com:cedricSMLA/website_cedric_raul_films.git /home/smleye/website_cedric_raul_films
+cd /home/smleye/website_cedric_raul_films
+npm install
+sudo ./deploy.sh        # service systemd, secrets SMTP, nginx
 sudo certbot --nginx -d cedricraulfilms.fr -d www.cedricraulfilms.fr
-
-# Suivre les instructions à l'écran
-# Le renouvellement est automatique via cron
+mkdir -p /home/smleye/cedricraulfilms-media/video /home/smleye/cedricraulfilms-media/photo
 ```
 
-### Configuration réseau
-
-N'oubliez pas de configurer le port forwarding sur votre box internet:
-- Port 80 (HTTP) → IP locale de la Pi
-- Port 443 (HTTPS) → IP locale de la Pi
-
-Recommandé: Configurer une IP statique pour la Pi.
-
-## 🔄 Mises à Jour
-
-### Mise à jour du code
-
-```bash
-cd /var/www/cedricraulfilms
-
-# 1. Sauvegarder la version actuelle (optionnel)
-git stash
-
-# 2. Récupérer les dernières modifications
-git pull origin main
-
-# 3. Installer les nouvelles dépendances
-npm install
-
-# 4. Rebuild l'application
-npm run build
-
-# 5. Redémarrer le service
-sudo systemctl restart cedric-raul
-
-# 6. Vérifier le statut
-sudo systemctl status cedric-raul
-
-# 7. Vérifier les logs
-sudo journalctl -u cedric-raul -f
-```
-
-### Script de mise à jour automatique
-
-Créer un fichier `update.sh`:
-
-```bash
-#!/bin/bash
-set -e
-
-cd /var/www/cedricraulfilms
-git pull
-npm install
-npm run build
-sudo systemctl restart cedric-raul
-echo "✅ Mise à jour terminée"
-```
-
-Usage: `./update.sh`
-
-## 📊 Maintenance
-
-### Vérifier le statut
-
-```bash
-# Status du service
-sudo systemctl status cedric-raul
-
-# Status nginx
-sudo systemctl status nginx
-
-# Healthcheck complet
-./healthcheck.sh
-```
-
-### Consulter les logs
-
-```bash
-# Logs de l'application (journalctl)
-sudo journalctl -u cedric-raul -f
-
-# Logs applicatifs (fichiers)
-tail -f /var/log/cedric-raul/app.log
-tail -f /var/log/cedric-raul/error.log
-
-# Logs nginx
-sudo tail -f /var/log/nginx/cedricraul_access.log
-sudo tail -f /var/log/nginx/cedricraul_error.log
-
-# Logs des 100 dernières lignes
-sudo journalctl -u cedric-raul -n 100
-```
-
-### Redémarrer les services
-
-```bash
-# Redémarrer l'application
-sudo systemctl restart cedric-raul
-
-# Redémarrer nginx
-sudo systemctl restart nginx
-
-# Redémarrer les deux
-sudo systemctl restart cedric-raul nginx
-
-# Reboot complet de la Pi
-sudo reboot
-```
-
-### Gérer les logs
-
-```bash
-# Nettoyer les vieux logs journalctl (garder 7 jours)
-sudo journalctl --vacuum-time=7d
-
-# Nettoyer les vieux logs applicatifs (> 30 jours)
-find /var/log/cedric-raul/ -name "*.log" -mtime +30 -delete
-```
-
-## 🐛 Dépannage
-
-### L'application ne démarre pas
-
-```bash
-# Vérifier les logs d'erreur
-sudo journalctl -u cedric-raul -n 50
-
-# Vérifier que le port 4321 est libre
-sudo lsof -i :4321
-
-# Tester le build manuellement
-cd /var/www/cedricraulfilms
-npm run build
-node ./dist/server/entry.mjs
-```
-
-### Erreur de connexion SMTP
-
-```bash
-# Vérifier les variables d'environnement du service
-sudo systemctl show cedric-raul --property=Environment
-
-# Éditer le service pour corriger
-sudo nano /etc/systemd/system/cedric-raul.service
-sudo systemctl daemon-reload
-sudo systemctl restart cedric-raul
-```
-
-### nginx retourne 502 Bad Gateway
-
-```bash
-# Vérifier que l'application tourne
-sudo systemctl status cedric-raul
-
-# Vérifier que le port 4321 répond
-curl http://localhost:4321
-
-# Vérifier les logs nginx
-sudo tail -f /var/log/nginx/cedricraul_error.log
-```
-
-### Espace disque insuffisant
-
-```bash
-# Vérifier l'espace disque
-df -h
-
-# Nettoyer les node_modules et rebuild
-cd /var/www/cedricraulfilms
-rm -rf node_modules package-lock.json
-npm install
-npm run build
-sudo systemctl restart cedric-raul
-```
-
-### Certificat SSL expiré
-
-```bash
-# Renouveler manuellement
-sudo certbot renew
-
-# Tester le renouvellement
-sudo certbot renew --dry-run
-
-# Redémarrer nginx
-sudo systemctl restart nginx
-```
-
-## 🔐 Sécurité
-
-### Mettre à jour le mot de passe SMTP
-
-```bash
-# 1. Éditer le service systemd
-sudo nano /etc/systemd/system/cedric-raul.service
-
-# 2. Modifier la ligne SMTP_PASS
-
-# 3. Recharger et redémarrer
-sudo systemctl daemon-reload
-sudo systemctl restart cedric-raul
-```
-
-### Permissions des fichiers
-
-```bash
-# Vérifier les permissions
-ls -la /var/www/cedricraulfilms
-
-# Corriger si nécessaire
-sudo chown -R smleye:smleye /var/www/cedricraulfilms
-sudo chmod 755 /var/www/cedricraulfilms
-```
-
-## 📈 Monitoring
-
-### Monitoring manuel
-
-```bash
-# CPU et mémoire
-top
-
-# Processus Node.js
-ps aux | grep node
-
-# Connexions réseau
-sudo netstat -tulpn | grep :4321
-
-# Utilisation disque
-df -h
-du -sh /var/www/cedricraulfilms/*
-```
-
-### Healthcheck automatique (cron)
-
-Ajouter au crontab pour vérifier toutes les heures:
-
-```bash
-crontab -e
-
-# Ajouter cette ligne:
-0 * * * * /var/www/cedricraulfilms/healthcheck.sh >> /var/log/cedric-raul/healthcheck.log 2>&1
-```
-
-## 🎯 Optimisations Raspberry Pi 4
-
-### Augmenter la swap
-
-```bash
-sudo dphys-swapfile swapoff
-sudo nano /etc/dphys-swapfile
-# Changer: CONF_SWAPSIZE=2048
-sudo dphys-swapfile setup
-sudo dphys-swapfile swapon
-```
-
-### Limiter l'utilisation de la mémoire Node.js
-
-Éditer le service systemd:
-
-```bash
-sudo nano /etc/systemd/system/cedric-raul.service
-
-# Modifier ExecStart:
-ExecStart=/usr/bin/node --max-old-space-size=512 ./dist/server/entry.mjs
-```
-
-## 📞 Support
-
-En cas de problème, consulter:
-1. Les logs: `sudo journalctl -u cedric-raul -n 100`
-2. Le README.md du projet
-3. La documentation Astro: https://docs.astro.build
-
----
-
-**Dernière mise à jour**: 2025-10-15
+Puis, depuis le Mac : `./mettre-en-ligne.sh`. Il envoie les vidéos et construit la première version. Penser aussi à rediriger les ports 80 et 443 de la box vers le Raspberry Pi.
